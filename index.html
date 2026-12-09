@@ -1,0 +1,196 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cafetería</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#4a2f1d"><link rel="icon" href="icono-192.png">
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f6f1ea;color:#2d2017}
+nav{background:#4a2f1d;padding:10px;display:flex;gap:8px;flex-wrap:wrap}
+button,input,select{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #c9b8a6;background:#fff;color:inherit}
+button{cursor:pointer}.on,.ok{background:#e8a33d;border-color:#e8a33d}
+main{padding:16px}.grid{display:flex;flex-wrap:wrap;gap:10px;align-content:start}
+.grid button{min-width:130px;min-height:70px}.ocupada{background:#ffd9a0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
+.caja{background:#fff;border-radius:10px;padding:14px}
+table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #eee;text-align:left}
+nav b{color:#fff;align-self:center;margin-right:8px}.acceso{max-width:320px;margin:60px auto;display:flex;flex-direction:column;gap:10px}
+.confirmar{background:#2e7d32;border-color:#2e7d32;color:#fff;width:100%;margin-bottom:8px}.nuevo{color:#b45309}
+body{display:flex;min-height:100vh}
+nav{flex-direction:column;flex-wrap:nowrap;width:190px;flex-shrink:0;box-sizing:border-box;position:sticky;top:0;height:100vh;overflow:auto}
+nav:empty{display:none}nav b{align-self:stretch;margin:4px 0 12px;text-align:center}
+main{flex:1;min-width:0}
+.marco{overflow:auto}.mapa{position:relative;background:#fff;border-radius:10px;border:1px solid #c9b8a6}
+.mapa button{position:absolute;width:130px;height:90px}
+.mapa.editando{background-image:radial-gradient(#c9b8a6 1px,transparent 1px);background-size:20px 20px}
+.editando button{cursor:move;touch-action:none;border-style:dashed}
+.bajo td{background:#fde2e2}main>.caja+.caja{margin-top:16px}
+button,input,select{min-height:44px}input[type=checkbox]{min-height:0;width:22px;height:22px}button{touch-action:manipulation}
+</style></head><body>
+<nav id="nav"></nav><main id="main"></main>
+<script src="datos.js"></script>
+<script>
+let S, vista="Mesas", mesa=null, edit=null, fecha=hoy();
+function hoy(){const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)}
+const $=id=>document.getElementById(id);
+const esc=t=>String(t).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const plata=n=>"$"+n.toLocaleString("es-CO");
+const total=c=>c?c.items.reduce((s,i)=>s+i.precio*i.cantidad,0):0;
+const pendientes=c=>c?c.items.reduce((s,i)=>s+i.cantidad-i.confirmada,0):0;
+const cuentaDe=m=>S.cuentas.find(c=>c.mesa===m.nombre);
+let uid=null;
+try{uid=Number(sessionStorage.getItem("uid"))||null}catch(e){}
+function sesion(v){uid=v;try{v?sessionStorage.setItem("uid",v):sessionStorage.removeItem("uid")}catch(e){}}
+const esAdmin=()=>S.yo.rol==="admin";
+async function cargar(){
+  try{
+    const j=await estado(fecha,uid);
+    if(j.sinSesion)return acceso(j.primero);
+    S=j;if(!esAdmin()&&!["Cierre del día","Configuración"].includes(vista))vista="Mesas";pintar();
+  }catch(e){alert("No se pudieron leer los datos: "+e.message)}
+}
+function acceso(primero){
+  $("nav").innerHTML="";
+  $("main").innerHTML=`<form class="caja acceso" onsubmit="ingresar(event,${primero})"><h2>${primero?"Crear administrador":"Iniciar sesión"}</h2><input id="u" placeholder="Usuario" autocapitalize="none" required><input id="c" type="password" placeholder="Contraseña (mínimo 4)" minlength="4" required><button class="ok">${primero?"Crear y entrar":"Entrar"}</button>${primero?`<label>¿Ya tiene un respaldo? <input type="file" accept=".json" onchange="importar(this)"></label>`:`<button type="button" onclick="olvido()">Olvidé la contraseña</button>`}</form>`;
+}
+async function ingresar(e,primero){
+  e.preventDefault();
+  const u=$("u").value,c=$("c").value;
+  try{
+    if(primero){const codigo=await crearAdmin(u,c);alert("ANOTE ESTE CÓDIGO DE RECUPERACIÓN y guárdelo fuera de la tablet:\n\n"+codigo)}
+    sesion(await entrar(u,c));vista="Mesas";mesa=null;edit=null;await cargar();
+  }catch(x){alert(x.message)}
+}
+async function olvido(){
+  const codigo=prompt("Código de recuperación");if(!codigo)return;
+  const u=prompt("Usuario administrador");if(!u)return;
+  const c=prompt("Nueva contraseña");if(!c)return;
+  try{await recuperar(codigo,u,c);alert("Contraseña cambiada")}catch(x){alert(x.message)}
+}
+function salir(){sesion(null);S=null;mesa=null;cargar()}
+async function enviar(a,d={}){
+  try{const j=await accion(a,d,uid);if(j.mensaje)alert(j.mensaje);await cargar();return true}
+  catch(e){alert(e.message||"No se pudo guardar");await cargar();return false}
+}
+async function codigoNuevo(){
+  if(!confirm("El código anterior dejará de servir. ¿Continuar?"))return;
+  try{alert("ANOTE ESTE CÓDIGO y guárdelo fuera de la tablet:\n\n"+await renovarCodigo(uid))}catch(e){alert(e.message)}
+}
+async function exportar(){
+  const b=await leer();b.config.ultimo_respaldo=ahora().slice(0,10);
+  const url=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download=`respaldo_cafeteria_${ahora().slice(0,16).replace(/[ :]/g,"-")}.json`;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  await transaccion(x=>{x.config.ultimo_respaldo=b.config.ultimo_respaldo});cargar();
+}
+async function importar(campo){
+  const archivo=campo.files[0];
+  if(!archivo||!confirm("Esto REEMPLAZA todos los datos de la tablet. ¿Continuar?"))return campo.value="";
+  try{
+    const datos=JSON.parse(await archivo.text());
+    // en una tablet nueva no hay usuarios todavía
+    const vacia=!(await leer()).usuarios.length;
+    const ok=n=>n?.version===1&&n.config&&["mesas","productos","cuentas","usuarios","gastos","insumos","receta","movimientos"].every(k=>Array.isArray(n[k]))&&n.usuarios.some(u=>u.rol==="admin");
+    if(vacia){if(!ok(datos))throw new Error("El archivo no es un respaldo válido");await transaccion(()=>({reemplazo:datos}));alert("Respaldo restaurado")}
+    else await accion("restaurar",{datos},uid);
+    if(!vacia)alert("Respaldo restaurado");
+    salir();
+  }catch(e){alert(e.message)}
+}
+function ir(v){organizar=false;vista=v;mesa=null;edit=null;cargar()}
+const atrasado=()=>!S.config.ultimo_respaldo||Date.now()-new Date(S.config.ultimo_respaldo)>7*864e5;
+function pintar(){
+  document.title=S.config.negocio;
+  const tabs=["Mesas",...(esAdmin()?["Productos","Inventario"]:[]),"Cierre del día","Configuración"];
+  $("nav").innerHTML=`<b>${esc(S.config.negocio)}</b>`+tabs.map(v=>`<button class="${v===vista?"on":""}" onclick="ir('${v}')">${v}${v==="Inventario"&&bajos().length?` ⚠ ${bajos().length}`:""}</button>`).join("")+(esAdmin()?`<button onclick="exportar()">Respaldar${atrasado()?" ⚠":""}</button>`:"")+`<button onclick="salir()">Cerrar sesión (${esc(S.yo.usuario)})</button>`;
+  $("main").innerHTML=vista==="Mesas"?(mesa?pedido():mesas()):vista==="Productos"?productos():vista==="Inventario"?inventario():vista==="Configuración"?configuracion():cierre();
+}
+let organizar=false;
+function mesas(){
+  const pos=(m,n)=>({x:m.x??(n%4)*160,y:m.y??Math.floor(n/4)*110});
+  const lista=S.mesas.map((m,n)=>({...m,...pos(m,n)}));
+  const alto=Math.max(450,...lista.map(m=>m.y+130)), ancho=Math.max(0,...lista.map(m=>m.x+140));
+  const barra=esAdmin()?`<p><button class="${organizar?"ok":""}" onclick="organizar=!organizar;pintar()">${organizar?"✔ Terminar":"✥ Organizar mapa"}</button> ${organizar?"Arrastre las mesas a su lugar.":""}</p>`:"";
+  return barra+`<div class="marco"><div class="mapa ${organizar?"editando":""}" style="height:${alto}px;min-width:${ancho}px">${lista.map(m=>{const c=cuentaDe(m);return `<button class="${c?"ocupada":""}" style="left:${m.x}px;top:${m.y}px" ${organizar?`onpointerdown="arrastrar(event,${m.id})"`:`onclick="mesa=${m.id};pintar()"`}><b>${esc(m.nombre)}</b><br>${c?plata(total(c)):"Libre"}${pendientes(c)?"<br><small>⚠ Sin confirmar</small>":""}</button>`}).join("")}</div></div>`;
+}
+function arrastrar(e,id){
+  const b=e.currentTarget, mapa=b.parentElement, dx=e.clientX-b.offsetLeft, dy=e.clientY-b.offsetTop;
+  let movida=false;
+  b.setPointerCapture(e.pointerId);
+  b.onpointermove=ev=>{
+    movida=true;
+    b.style.left=Math.round(Math.max(0,Math.min(ev.clientX-dx,mapa.clientWidth-b.offsetWidth))/10)*10+"px";
+    b.style.top=Math.round(Math.max(0,ev.clientY-dy)/10)*10+"px";
+  };
+  b.onpointerup=b.onpointercancel=()=>{
+    b.onpointermove=b.onpointerup=b.onpointercancel=null;
+    if(movida)enviar("mover_mesa",{id,x:parseInt(b.style.left),y:parseInt(b.style.top)});
+  };
+}
+function nuevaMesa(){const n=prompt("Nombre de la mesa");if(n)enviar("mesa",{nombre:n})}
+function pedido(){
+  const m=S.mesas.find(x=>x.id===mesa), c=cuentaDe(m);
+  const cats=[...new Set(S.productos.map(p=>p.categoria))];
+  return `<p><button onclick="mesa=null;pintar()">← Mesas</button> <b>${esc(m.nombre)}</b></p><div class="cols"><div>
+  ${cats.map(k=>`<h3>${esc(k)}</h3><div class="grid">${S.productos.filter(p=>p.categoria===k).map(p=>`<button onclick="enviar('agregar',{mesa_id:${m.id},producto_id:${p.id}})">${esc(p.nombre)}<br>${plata(p.precio)}</button>`).join("")}</div>`).join("")||"<p>Primero cree los productos en la pestaña Productos.</p>"}
+  </div><div class="caja"><h3>Cuenta</h3><table>${c?c.items.map(i=>`<tr><td>${esc(i.nombre)} <button title="Nota" onclick="nota(${i.id})">📝</button>${i.nota?`<br><small><i>${esc(i.nota)}</i></small>`:""}${i.cantidad>i.confirmada?` <small class="nuevo">${i.cantidad-i.confirmada} sin confirmar</small>`:""}</td><td><button onclick="enviar('cantidad',{item_id:${i.id},cambio:-1})">−</button> ${i.cantidad} <button onclick="enviar('cantidad',{item_id:${i.id},cambio:1})">+</button></td><td>${plata(i.precio*i.cantidad)}</td></tr>`).join(""):"<tr><td>Sin pedidos</td></tr>"}</table>
+  <h2>Total: ${plata(total(c))}</h2>${pendientes(c)?`<button class="confirmar" onclick="enviar('confirmar',{cuenta_id:${c.id}})">✔ Confirmar pedido (${pendientes(c)})</button>`:c&&c.items.length?`<select id="medio" onchange="cambio(${total(c)})">${S.medios.map(x=>`<option>${x}</option>`).join("")}</select> <input id="paga" type="number" min="0" placeholder="Paga con (efectivo)" oninput="cambio(${total(c)})"> <button class="ok" onclick="cobrar(${c.id},${total(c)})">Cobrar</button><h3 id="vuelto"></h3>`:""}${c&&esAdmin()?` <button onclick="anular(${c.id})">Anular cuenta</button>`:""}</div></div>`;
+}
+function nota(id){
+  const i=S.cuentas.flatMap(c=>c.items).find(x=>x.id===id), n=prompt("Nota (ej: sin azúcar)",i.nota);
+  if(n!==null)enviar("nota",{item_id:id,nota:n});
+}
+function cambio(t){
+  const efectivo=$("medio").value==="Efectivo", p=+$("paga").value;
+  $("paga").hidden=!efectivo;
+  $("vuelto").textContent=!efectivo||!p?"":p<t?"Faltan "+plata(t-p):"Devolver: "+plata(p-t);
+}
+async function cobrar(id,t){const medio=$("medio").value, p=+$("paga").value;
+  if(medio==="Efectivo"&&p&&p<t)return alert("Faltan "+plata(t-p));
+  if(confirm(`¿Cobrar ${plata(t)} en ${medio}?`)&&await enviar("cobrar",{cuenta_id:id,medio}))ir("Mesas")}
+async function anular(id){if(confirm("¿Anular toda la cuenta?")&&await enviar("anular",{cuenta_id:id}))ir("Mesas")}
+function productos(){
+  const p=S.productos.find(x=>x.id===edit)||{nombre:"",categoria:"",precio:""};
+  return `<div class="caja"><h3>${edit?"Editar":"Nuevo"} producto</h3><input id="n" placeholder="Nombre" value="${esc(p.nombre)}"> <input id="k" placeholder="Categoría" value="${esc(p.categoria)}"> <input id="v" type="number" min="1" placeholder="Precio" value="${p.precio}"> <button class="ok" onclick="guardar()">Guardar</button>
+  <table>${S.productos.map(p=>`<tr><td>${esc(p.nombre)}</td><td>${esc(p.categoria)}</td><td>${plata(p.precio)}</td><td><button onclick="edit=${p.id};pintar()">Editar</button> <button onclick="if(confirm('¿Quitar producto?'))enviar('quitar_producto',{id:${p.id}})">Quitar</button></td></tr>`).join("")}</table></div>`;
+}
+async function guardar(){
+  const d={id:edit,nombre:$("n").value,categoria:$("k").value,precio:$("v").value};
+  if(await enviar("producto",d)){edit=null;pintar()}
+}
+function arqueo(efectivo){
+  const k=S.caja, esHoy=fecha===S.hoy, gastos=S.gastos.reduce((s,g)=>s+g.valor,0), esperado=(k.base||0)+efectivo-gastos;
+  const campo=(id,a,etq,v)=>esHoy?`<p>${etq}: <input id="${id}" type="number" min="0" value="${v??""}"> <button onclick="if($('${id}').value!=='')enviar('${a}',{valor:$('${id}').value})">Guardar</button></p>`:"";
+  const dif=k.contado===null?null:k.contado-esperado;
+  return `<h3>Cuadre de caja</h3>${campo("base","base","Base inicial",k.base)}
+  <h4>Gastos en efectivo</h4>${esHoy?`<input id="gc" placeholder="Concepto"> <input id="gv" type="number" min="1" placeholder="Valor"> <button onclick="enviar('gasto',{concepto:$('gc').value,valor:$('gv').value||0})">Agregar gasto</button>`:""}
+  <table>${S.gastos.map(g=>`<tr><td>${esc(g.concepto)}</td><td>${plata(g.valor)}</td><td>${esc(g.usuario)}</td><td>${esAdmin()?`<button onclick="if(confirm('¿Borrar gasto?'))enviar('quitar_gasto',{id:${g.id}})">Borrar</button>`:""}</td></tr>`).join("")}</table>
+  <p>Base ${plata(k.base||0)} + efectivo ${plata(efectivo)} − gastos ${plata(gastos)} = <b>debe haber ${plata(esperado)}</b></p>
+  ${campo("contado","contado","Dinero contado",k.contado)}
+  ${dif===null?"":`<h3>Contado ${plata(k.contado)}: ${dif===0?"caja cuadrada":dif>0?"sobran "+plata(dif):"faltan "+plata(-dif)}</h3>`}`;
+}
+function cierre(){
+  const suma=l=>l.reduce((s,c)=>s+c.total,0);
+  return `<div class="caja"><input type="date" value="${fecha}" onchange="fecha=this.value;cargar()"><h2>Total vendido: ${plata(suma(S.pagadas))}</h2>
+  <table>${S.medios.map(m=>`<tr><td>${m}</td><td>${plata(suma(S.pagadas.filter(c=>c.medio===m)))}</td></tr>`).join("")}</table>
+  <p>Cuentas aún abiertas: ${S.cuentas.length}</p>${arqueo(suma(S.pagadas.filter(c=>c.medio==="Efectivo")))}<h3>Cuentas cobradas</h3><table>${S.pagadas.map(c=>`<tr><td>${c.cerrada.slice(11,16)}</td><td>${esc(c.mesa)}</td><td>${c.medio}</td><td>${plata(c.total)}</td></tr>`).join("")}</table></div>`;
+}
+const bajos=()=>S.insumos.filter(i=>i.stock<=i.minimo);
+const num=n=>n.toLocaleString("es-CO",{maximumFractionDigits:3});
+function pedirCantidad(a,id,msg){const v=prompt(msg);if(v!==null&&v.trim()!=="")enviar(a,{id,cantidad:v.trim()})}
+function inventario(){
+  const op=l=>l.map(x=>`<option value="${x.id}">${esc(x.nombre)}${x.unidad?" ("+esc(x.unidad)+")":""}</option>`).join("");
+  return `<div class="caja"><h3>Insumos</h3><input id="in" placeholder="Nombre (ej: Leche)"> <input id="iu" placeholder="Unidad (ml, g, und)"> <input id="im" type="number" min="0" step="any" placeholder="Mínimo"> <button class="ok" onclick="enviar('insumo',{nombre:$('in').value,unidad:$('iu').value,minimo:$('im').value||0})">Guardar insumo</button>
+  <table><tr><th>Insumo</th><th>Existencia</th><th>Mínimo</th><th></th></tr>${S.insumos.map(i=>`<tr class="${i.stock<=i.minimo?"bajo":""}"><td>${esc(i.nombre)}</td><td>${num(i.stock)} ${esc(i.unidad)}</td><td>${num(i.minimo)}</td><td><button onclick="pedirCantidad('entrada',${i.id},'¿Cuánto entró?')">+ Entrada</button> <button onclick="pedirCantidad('ajuste',${i.id},'¿Cuánto hay realmente?')">Ajustar</button> <button onclick="if(confirm('¿Quitar insumo?'))enviar('quitar_insumo',{id:${i.id}})">Quitar</button></td></tr>`).join("")}</table></div>
+  <div class="caja"><h3>Qué gasta cada producto</h3><select id="rp">${op(S.productos.map(p=>({id:p.id,nombre:p.nombre})))}</select> <select id="ri">${op(S.insumos)}</select> <input id="rc" type="number" min="0" step="any" placeholder="Cantidad por venta"> <button class="ok" onclick="if($('rc').value!=='')enviar('receta',{producto_id:$('rp').value,insumo_id:$('ri').value,cantidad:$('rc').value})">Guardar</button>
+  <table>${S.productos.map(p=>{const r=S.receta.filter(x=>x.producto_id===p.id);return `<tr><td>${esc(p.nombre)}</td><td>${r.map(x=>{const i=S.insumos.find(y=>y.id===x.insumo_id);return `${num(x.cantidad)} ${esc(i.unidad)} de ${esc(i.nombre)} <button onclick="enviar('receta',{producto_id:${p.id},insumo_id:${i.id},cantidad:0})">✕</button>`}).join(", ")||"<i>No descuenta inventario</i>"}</td></tr>`}).join("")}</table></div>
+  <div class="caja"><h3>Últimos movimientos</h3><table>${S.movimientos.map(m=>`<tr><td>${m.fecha.slice(0,16)}</td><td>${esc(m.nombre)}</td><td>${m.tipo}</td><td>${m.cantidad>0?"+":""}${num(m.cantidad)} ${esc(m.unidad)}</td><td>${esc(m.usuario)}</td></tr>`).join("")}</table></div>`;
+}
+function configuracion(){
+  const clave=`<div class="caja"><h3>Cambiar mi contraseña</h3><input id="ca" type="password" placeholder="Actual"> <input id="cn" type="password" placeholder="Nueva"> <button onclick="enviar('mi_clave',{actual:$('ca').value,nueva:$('cn').value})">Cambiar</button></div>`;
+  const cerrar=esAdmin()?`<div class="caja"><h3>Respaldo</h3><p><button onclick="codigoNuevo()">Nuevo código de recuperación</button></p><p>Último: ${S.config.ultimo_respaldo||"nunca"}</p><button class="ok" onclick="exportar()">Guardar respaldo</button><p><label>Restaurar: <input type="file" accept=".json" onchange="importar(this)"></label></p></div>`:"";
+  if(!esAdmin())return `<div class="cols">${clave}${cerrar}</div>`;
+  return `<div class="cols"><div class="caja"><h3>Negocio</h3><input id="neg" value="${esc(S.config.negocio)}"><p><label><input id="cq" type="checkbox" ${S.config.cajero_quita==="1"?"checked":""}> El cajero puede quitar productos de una cuenta</label></p><button class="ok" onclick="enviar('config',{negocio:$('neg').value,cajero_quita:$('cq').checked})">Guardar</button></div>
+  <div class="caja"><h3>Usuarios</h3><input id="nu" placeholder="Usuario"> <input id="nc" type="password" placeholder="Contraseña"> <select id="nr"><option value="cajero">Cajero</option><option value="admin">Administrador</option></select> <button onclick="enviar('usuario',{usuario:$('nu').value,clave:$('nc').value,rol:$('nr').value})">Crear</button>
+  <table>${S.usuarios.map(u=>`<tr><td>${esc(u.usuario)}</td><td>${u.rol}</td><td>${u.id===S.yo.id?"":`<button onclick="if(confirm('¿Borrar usuario?'))enviar('quitar_usuario',{id:${u.id}})">Borrar</button>`}</td></tr>`).join("")}</table></div>
+  <div class="caja"><h3>Mesas</h3><button onclick="nuevaMesa()">+ Agregar mesa</button><table>${S.mesas.map(m=>`<tr><td>${esc(m.nombre)}</td><td><button onclick="if(confirm('¿Quitar mesa?'))enviar('quitar_mesa',{id:${m.id}})">Quitar</button></td></tr>`).join("")}</table></div>${clave}${cerrar}</div>`;
+}
+cargar();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+navigator.storage?.persist?.();
+</script></body></html>

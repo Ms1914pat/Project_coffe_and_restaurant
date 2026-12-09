@@ -1,0 +1,11 @@
+INSTALAR EN LA TABLET
+1. Cree una cuenta en github.com y un repositorio PUBLICO (ej: cafeteria).
+2. "Add file > Upload files": suba todos los archivos de esta carpeta (no la carpeta) y confirme.
+3. Settings > Pages > Source: "Deploy from a branch", rama main, carpeta / (root). Guardar.
+4. Espere unos minutos y abra en Chrome de la tablet: https://SU-USUARIO.github.io/cafeteria/
+5. Menu de Chrome (tres puntos) > "Instalar app" o "Agregar a pantalla de inicio".
+6. Abrala desde el icono, cree el administrador y ANOTE el codigo de recuperacion.
+
+RESPALDOS: boton "Respaldar" (queda en Descargas). Copielo a Drive cada semana.
+No borre los datos de Chrome: se borra toda la informacion.
+ACTUALIZAR: suba los archivos nuevos y abra la app con internet.
