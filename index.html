@@ -1,24 +1,30 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cafetería</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#4a2f1d"><link rel="icon" href="icono-192.png">
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cafetería</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#e1eefa"><link rel="icon" href="icono-192.png">
 <style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f6f1ea;color:#2d2017}
-nav{background:#4a2f1d;padding:10px;display:flex;gap:8px;flex-wrap:wrap}
-button,input,select{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #c9b8a6;background:#fff;color:inherit}
-button{cursor:pointer}.on,.ok{background:#e8a33d;border-color:#e8a33d}
+body{font-family:system-ui,sans-serif;margin:0;background:#f5f9fd;color:#1d3248}
+nav{background:#e1eefa;padding:10px;display:flex;gap:8px;flex-wrap:wrap}
+button,input,select{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #d0e0ef;background:#fff;color:inherit}
+button{cursor:pointer}.on,.ok{background:#4a9de0;border-color:#4a9de0;color:#10263b;font-weight:600}
 main{padding:16px}.grid{display:flex;flex-wrap:wrap;gap:10px;align-content:start}
 .grid button{min-width:130px;min-height:70px}.ocupada{background:#ffd9a0}
 .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}
 .caja{background:#fff;border-radius:10px;padding:14px}
 table{width:100%;border-collapse:collapse}td,th{padding:6px;border-bottom:1px solid #eee;text-align:left}
-nav b{color:#fff;align-self:center;margin-right:8px}.acceso{max-width:320px;margin:60px auto;display:flex;flex-direction:column;gap:10px}
+nav b{color:#1d3248;align-self:center;margin-right:8px}.acceso{max-width:320px;margin:60px auto;display:flex;flex-direction:column;gap:10px}
 .confirmar{background:#2e7d32;border-color:#2e7d32;color:#fff;width:100%;margin-bottom:8px}.nuevo{color:#b45309}
 body{display:flex;min-height:100vh}
 nav{flex-direction:column;flex-wrap:nowrap;width:190px;flex-shrink:0;box-sizing:border-box;position:sticky;top:0;height:100vh;overflow:auto}
 nav:empty{display:none}nav b{align-self:stretch;margin:4px 0 12px;text-align:center}
 main{flex:1;min-width:0}
-.marco{overflow:auto}.mapa{position:relative;background:#fff;border-radius:10px;border:1px solid #c9b8a6}
-.mapa button{position:absolute;width:130px;height:90px}
-.mapa.editando{background-image:radial-gradient(#c9b8a6 1px,transparent 1px);background-size:20px 20px}
-.editando button{cursor:move;touch-action:none;border-style:dashed}
+.marco{overflow:auto}.mapa{position:relative;background:#fff;border-radius:10px;border:1px solid #d0e0ef}
+.mapa button.mesa{position:absolute;width:130px;height:110px;background:none;border:0;padding:0;min-height:0}
+.tablero{position:absolute;inset:16px 18px;border-radius:24px;background:#fff;border:2px solid #b7d3ee;box-shadow:0 2px 6px #1d324822;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25;font-size:.95rem}
+.silla{position:absolute;background:#c9dcef;border-radius:8px}
+.s1,.s2{left:36px;right:36px;height:11px}.s1{top:0}.s2{bottom:0}
+.s3,.s4{top:30px;bottom:30px;width:11px}.s3{left:0}.s4{right:0}
+.mesa.ocupada .tablero{background:#d9eafb;border-color:#4a9de0}.mesa.ocupada .silla{background:#4a9de0}
+.aviso{position:absolute;top:-8px;right:-8px;background:#f59e0b;color:#fff;border-radius:50%;width:24px;height:24px;line-height:24px;font-size:13px}
+.mapa.editando{background-image:radial-gradient(#d0e0ef 1px,transparent 1px);background-size:20px 20px}
+.editando .mesa{cursor:move;touch-action:none}.editando .tablero{border-style:dashed}
 .bajo td{background:#fde2e2}main>.caja+.caja{margin-top:16px}
 button,input,select{min-height:44px}input[type=checkbox]{min-height:0;width:22px;height:22px}button{touch-action:manipulation}
 </style></head><body>
@@ -102,11 +108,11 @@ function pintar(){
 }
 let organizar=false;
 function mesas(){
-  const pos=(m,n)=>({x:m.x??(n%4)*160,y:m.y??Math.floor(n/4)*110});
+  const pos=(m,n)=>({x:m.x??(n%4)*160,y:m.y??Math.floor(n/4)*130});
   const lista=S.mesas.map((m,n)=>({...m,...pos(m,n)}));
-  const alto=Math.max(450,...lista.map(m=>m.y+130)), ancho=Math.max(0,...lista.map(m=>m.x+140));
+  const alto=Math.max(450,...lista.map(m=>m.y+120)), ancho=Math.max(0,...lista.map(m=>m.x+140));
   const barra=esAdmin()?`<p><button class="${organizar?"ok":""}" onclick="organizar=!organizar;pintar()">${organizar?"✔ Terminar":"✥ Organizar mapa"}</button> ${organizar?"Arrastre las mesas a su lugar.":""}</p>`:"";
-  return barra+`<div class="marco"><div class="mapa ${organizar?"editando":""}" style="height:${alto}px;min-width:${ancho}px">${lista.map(m=>{const c=cuentaDe(m);return `<button class="${c?"ocupada":""}" style="left:${m.x}px;top:${m.y}px" ${organizar?`onpointerdown="arrastrar(event,${m.id})"`:`onclick="mesa=${m.id};pintar()"`}><b>${esc(m.nombre)}</b><br>${c?plata(total(c)):"Libre"}${pendientes(c)?"<br><small>⚠ Sin confirmar</small>":""}</button>`}).join("")}</div></div>`;
+  return barra+`<div class="marco"><div class="mapa ${organizar?"editando":""}" style="height:${alto}px;min-width:${ancho}px">${lista.map(m=>{const c=cuentaDe(m);return `<button class="mesa ${c?"ocupada":""}" style="left:${m.x}px;top:${m.y}px" ${organizar?`onpointerdown="arrastrar(event,${m.id})"`:`onclick="mesa=${m.id};pintar()"`}><span class="silla s1"></span><span class="silla s2"></span><span class="silla s3"></span><span class="silla s4"></span><span class="tablero"><b>${esc(m.nombre)}</b>${c?plata(total(c)):"Libre"}${pendientes(c)?`<span class="aviso" title="Sin confirmar">!</span>`:""}</span></button>`}).join("")}</div></div>`;
 }
 function arrastrar(e,id){
   const b=e.currentTarget, mapa=b.parentElement, dx=e.clientX-b.offsetLeft, dy=e.clientY-b.offsetTop;
